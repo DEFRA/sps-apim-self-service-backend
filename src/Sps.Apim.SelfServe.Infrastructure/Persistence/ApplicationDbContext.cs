@@ -32,6 +32,9 @@ public class ApplicationDbContext
     public DbSet<AccessRequest> AccessRequests =>
         Set<AccessRequest>();
 
+    public DbSet<OnboardingRequest> OnboardingRequests =>
+        Set<OnboardingRequest>();
+
     protected override void OnModelCreating(
         ModelBuilder builder)
     {

@@ -18,6 +18,8 @@ The user access screen records the administrator who made each access change. Ap
 Access requests are stored in the `AccessRequests` table. Apply the `AddAccessRequests` migration before enabling request submissions or the ICC access request screen.
 When an ICC administrator approves a request, the backend creates a pending-activation account, assigns the selected role and optional active project, and sends the existing account activation email. The reviewer must also create an approved GOV.UK Notify decision email template and configure `GovNotify:AccessDecisionTemplateId` (or `GovNotify__AccessDecisionTemplateId` in hosted environments). Its personalisation fields are `first_name`, `decision`, `requested_role`, `project_access`, `decision_note`, and `next_steps`. The decision is recorded separately from email delivery; if Notify fails, the reviewer can retry the decision email from the request detail page.
 
+API onboarding drafts and validated OpenAPI documents are stored in `OnboardingRequests`. Draft creation and updates are limited to active projects assigned to the signed-in user. Apply the `AddOnboardingRequests` migration before enabling the onboarding screens. OpenAPI files are limited to 5 MB; validation checks the document structure and required API metadata, but does not replace full OpenAPI specification validation.
+
 ## User access administration
 The seeded account roles include API Developer, API Maintainer, ICC Administrator and Read only. The existing Administrator role remains supported so current administrator accounts retain access. Project assignments are optional and are selected from active projects in the Projects table.
 
@@ -33,6 +35,11 @@ The seeded account roles include API Developer, API Maintainer, ICC Administrato
 - POST /api/admin/access-requests/{requestId}/decision
 - POST /api/admin/access-requests/{requestId}/decision-email
 - GET /api/admin/dashboard-summary
+- POST /api/onboarding-requests
+- GET /api/onboarding-requests
+- GET /api/onboarding-requests/{requestId}
+- PUT /api/onboarding-requests/{requestId}
+- POST /api/onboarding-requests/{requestId}/openapi
 - GET /health/live
 
 ## CSRF

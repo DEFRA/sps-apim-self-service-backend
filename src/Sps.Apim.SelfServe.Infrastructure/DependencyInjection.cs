@@ -7,11 +7,13 @@ using Microsoft.Extensions.DependencyInjection;
 using Sps.Apim.SelfServe.Application.AccountManagement;
 using Sps.Apim.SelfServe.Application.Authentication;
 using Sps.Apim.SelfServe.Application.Notifications;
+using Sps.Apim.SelfServe.Application.Onboarding;
 using Sps.Apim.SelfServe.Infrastructure.AccountManagement;
 using Sps.Apim.SelfServe.Infrastructure.Auditing;
 using Sps.Apim.SelfServe.Infrastructure.Authentication;
 using Sps.Apim.SelfServe.Infrastructure.Identity;
 using Sps.Apim.SelfServe.Infrastructure.Notifications;
+using Sps.Apim.SelfServe.Infrastructure.Onboarding;
 using Sps.Apim.SelfServe.Infrastructure.Persistence;
 
 namespace Sps.Apim.SelfServe.Infrastructure;
@@ -198,6 +200,10 @@ public static class DependencyInjection
         services.AddScoped<
             INotificationService,
             GovNotifyService>();
+
+        services.AddScoped<
+            IOnboardingRequestService,
+            OnboardingRequestService>();
 
         return services;
     }
