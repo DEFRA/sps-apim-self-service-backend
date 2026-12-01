@@ -16,7 +16,7 @@ Review migrations before applying them. Use a controlled deployment process for 
 The user access screen records the administrator who made each access change. Apply the `AddAuditActor` migration before deploying this version.
 
 Access requests are stored in the `AccessRequests` table. Apply the `AddAccessRequests` migration before enabling request submissions or the ICC access request screen.
-When an ICC administrator approves a request, the backend creates a pending-activation account, assigns the selected role and optional active project, and sends the existing account activation email. The reviewer must also create an approved GOV.UK Notify decision email template and configure `GovNotify:AccessDecisionTemplateId` (or `GovNotify__AccessDecisionTemplateId` in hosted environments). Its personalisation fields are `first_name`, `decision`, `requested_role`, `project_access`, `decision_note`, and `next_steps`. The decision is recorded separately from email delivery; if Notify fails, the reviewer can retry the decision email from the request detail page.
+When an ICC administrator approves a request, the backend creates a pending-activation account for the email address supplied by the requester, assigns the selected role and optional active project, and sends an activation email to that same address. Configure `GovNotify:ActivationTemplateId` and `GovNotify:ApiKey` outside source control; the approved activation template must contain the `activation_url` personalisation field. If activation email delivery fails, approval is not completed and the administrator can retry after correcting the configuration. The decision email is a separate notification: create an approved GOV.UK Notify template and configure `GovNotify:AccessDecisionTemplateId` (or `GovNotify__AccessDecisionTemplateId` in hosted environments). Its personalisation fields are `first_name`, `decision`, `requested_role`, `project_access`, `decision_note`, and `next_steps`. A missing or failed decision email does not prevent approval or activation; the reviewer can retry it from the request detail page.
 
 API onboarding drafts and validated OpenAPI documents are stored in `OnboardingRequests`. Draft creation and updates are limited to active projects assigned to the signed-in user. Apply the `AddOnboardingRequests` migration before enabling the onboarding screens. OpenAPI files are limited to 5 MB; validation checks the document structure and required API metadata, but does not replace full OpenAPI specification validation.
 
@@ -32,14 +32,18 @@ The seeded account roles include API Developer, API Maintainer, ICC Administrato
 - POST /api/account/access-request
 - GET /api/admin/access-requests
 - GET /api/admin/access-requests/{requestId}
+- GET /api/admin/onboarding-requests
 - POST /api/admin/access-requests/{requestId}/decision
 - POST /api/admin/access-requests/{requestId}/decision-email
 - GET /api/admin/dashboard-summary
+- GET /api/admin/projects
+- POST /api/admin/users/projects
 - POST /api/onboarding-requests
 - GET /api/onboarding-requests
 - GET /api/onboarding-requests/{requestId}
 - PUT /api/onboarding-requests/{requestId}
 - POST /api/onboarding-requests/{requestId}/openapi
+- POST /api/onboarding-requests/{requestId}/submit
 - GET /health/live
 
 ## CSRF
@@ -56,6 +60,9 @@ Configure GOV.UK Notify credentials outside source control. For local developmen
     dotnet user-secrets set "GovNotify:ApiKey" "<rotated GOV.UK Notify API key>" --project src/Sps.Apim.SelfServe.Api
 
 For hosted environments, set `GovNotify__ApiKey` as a secure application setting or provide it through the approved secrets provider. Rotate any Notify API key that has previously been committed to source control.
+
+### Activation email template
+Create and approve a GOV.UK Notify email template for account activation. Use the `activation_url` personalisation field for the link that lets the requester set their password. Configure its template ID using `dotnet user-secrets set "GovNotify:ActivationTemplateId" "<template-id>" --project src/Sps.Apim.SelfServe.Api` locally. In hosted environments, supply `GovNotify__ActivationTemplateId` as a secure application setting or Key Vault reference. The activation recipient is taken from the email address on the approved access request.
 
 ### Access request email template
 The public access request form sends an email to `giointegrationcapabilitycentre@defra.gov.uk` through GOV.UK Notify. Create an email template in Notify with these personalisation fields:

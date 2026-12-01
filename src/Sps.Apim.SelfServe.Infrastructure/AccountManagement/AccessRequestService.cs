@@ -4,17 +4,14 @@ using Sps.Apim.SelfServe.Application.AccountManagement;
 using Sps.Apim.SelfServe.Application.Notifications;
 using Sps.Apim.SelfServe.Domain.Constants;
 using Sps.Apim.SelfServe.Domain.Entities;
-using Sps.Apim.SelfServe.Infrastructure.Notifications;
 using Sps.Apim.SelfServe.Infrastructure.Persistence;
-using Microsoft.Extensions.Options;
 
 namespace Sps.Apim.SelfServe.Infrastructure.AccountManagement;
 
 public sealed class AccessRequestService(
     ApplicationDbContext dbContext,
     INotificationService notifications,
-    IAccountAdministrationService accountAdministration,
-    IOptions<GovNotifyOptions> notifyOptions)
+    IAccountAdministrationService accountAdministration)
     : IAccessRequestService
 {
     public async Task SubmitAsync(
@@ -96,73 +93,72 @@ public sealed class AccessRequestService(
             throw new InvalidOperationException("Select a valid request outcome.");
         }
 
-        if (string.IsNullOrWhiteSpace(notifyOptions.Value.AccessDecisionTemplateId))
+        var strategy = dbContext.Database.CreateExecutionStrategy();
+
+        return await strategy.ExecuteAsync(async () =>
         {
-            throw new InvalidOperationException(
-                "The GOV.UK Notify access decision template is not configured.");
-        }
+            await using var transaction =
+                await dbContext.Database.BeginTransactionAsync(cancellationToken);
 
-        await using var transaction =
-            await dbContext.Database.BeginTransactionAsync(cancellationToken);
+            var accessRequest = await dbContext.AccessRequests
+                .SingleOrDefaultAsync(request => request.Id == requestId, cancellationToken)
+                ?? throw new KeyNotFoundException("Access request was not found.");
 
-        var accessRequest = await dbContext.AccessRequests
-            .SingleOrDefaultAsync(request => request.Id == requestId, cancellationToken)
-            ?? throw new KeyNotFoundException("Access request was not found.");
-
-        if (accessRequest.Status != AccessRequestStatuses.AwaitingReview)
-        {
-            throw new InvalidOperationException(
-                "This access request has already been decided.");
-        }
-
-        Guid? accountUserId = null;
-        if (decision.Outcome == AccessRequestStatuses.Approved)
-        {
-            if (string.IsNullOrWhiteSpace(decision.Role))
+            if (accessRequest.Status != AccessRequestStatuses.AwaitingReview)
             {
                 throw new InvalidOperationException(
-                    "Select a portal role before approving this request.");
+                    "This access request has already been decided.");
             }
 
-            var user = await accountAdministration.CreateUserAsync(
-                administrator,
-                new CreateUserRequest
+            Guid? accountUserId = null;
+            if (decision.Outcome == AccessRequestStatuses.Approved)
+            {
+                if (string.IsNullOrWhiteSpace(decision.Role))
                 {
-                    Email = accessRequest.Email,
-                    DisplayName = $"{accessRequest.FirstName} {accessRequest.LastName}",
-                    Role = decision.Role,
-                    ProjectIds = decision.ProjectId is Guid projectId
-                        ? [projectId]
-                        : [],
-                    Reason = decision.DecisionNote.Trim(),
-                    ApprovalReference = $"AR-{accessRequest.Id:N}"[..11]
-                },
-                correlationId,
-                cancellationToken);
+                    throw new InvalidOperationException(
+                        "Select a portal role before approving this request.");
+                }
 
-            accountUserId = user.Id;
-        }
+                var user = await accountAdministration.EnsureApprovedUserAsync(
+                    administrator,
+                    new CreateUserRequest
+                    {
+                        Email = accessRequest.Email,
+                        DisplayName = $"{accessRequest.FirstName} {accessRequest.LastName}",
+                        Role = decision.Role,
+                        ProjectIds = decision.ProjectId is Guid projectId
+                            ? [projectId]
+                            : [],
+                        Reason = decision.DecisionNote.Trim(),
+                        ApprovalReference = $"AR-{accessRequest.Id:N}"[..11]
+                    },
+                    correlationId,
+                    cancellationToken);
 
-        accessRequest.Status = decision.Outcome;
-        accessRequest.DecisionNote = decision.DecisionNote.Trim();
-        accessRequest.AssignedRole =
-            decision.Outcome == AccessRequestStatuses.Approved
-                ? decision.Role
-                : null;
-        accessRequest.ProjectId =
-            decision.Outcome == AccessRequestStatuses.Approved
-                ? decision.ProjectId
-                : null;
-        accessRequest.AccountUserId = accountUserId;
-        accessRequest.DecidedByUserId = GetAdministratorId(administrator);
-        accessRequest.DecidedAtUtc = DateTimeOffset.UtcNow;
+                accountUserId = user.Id;
+            }
 
-        await dbContext.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+            accessRequest.Status = decision.Outcome;
+            accessRequest.DecisionNote = decision.DecisionNote.Trim();
+            accessRequest.AssignedRole =
+                decision.Outcome == AccessRequestStatuses.Approved
+                    ? decision.Role
+                    : null;
+            accessRequest.ProjectId =
+                decision.Outcome == AccessRequestStatuses.Approved
+                    ? decision.ProjectId
+                    : null;
+            accessRequest.AccountUserId = accountUserId;
+            accessRequest.DecidedByUserId = GetAdministratorId(administrator);
+            accessRequest.DecidedAtUtc = DateTimeOffset.UtcNow;
 
-        return await GetAsync(requestId, cancellationToken)
-            ?? throw new InvalidOperationException(
-                "The access request was recorded but could not be reloaded.");
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+
+            return await GetAsync(requestId, cancellationToken)
+                ?? throw new InvalidOperationException(
+                    "The access request was recorded but could not be reloaded.");
+        });
     }
 
     public async Task SendDecisionEmailAsync(

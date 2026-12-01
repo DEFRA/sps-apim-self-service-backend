@@ -58,10 +58,21 @@ public sealed class OnboardingRequestResponse
     public string PreProductionBackendUrl { get; init; } = string.Empty;
     public string Status { get; init; } = string.Empty;
     public string? OpenApiFileName { get; init; }
+    public long? OpenApiFileSize { get; init; }
     public string? OpenApiFormatVersion { get; init; }
     public string? OpenApiTitle { get; init; }
     public string? OpenApiApiVersion { get; init; }
     public int? OpenApiPathCount { get; init; }
+    public DateTimeOffset CreatedAtUtc { get; init; }
+    public DateTimeOffset UpdatedAtUtc { get; init; }
+}
+
+public sealed class AdminOnboardingRequestSummaryResponse
+{
+    public Guid Id { get; init; }
+    public string ApiDisplayName { get; init; } = string.Empty;
+    public string ApiVersion { get; init; } = string.Empty;
+    public string Status { get; init; } = string.Empty;
     public DateTimeOffset CreatedAtUtc { get; init; }
     public DateTimeOffset UpdatedAtUtc { get; init; }
 }

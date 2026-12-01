@@ -66,6 +66,33 @@ public sealed class AdminUsersController(
         return await accounts.GetProjectsAsync(cancellationToken);
     }
 
+    [HttpPost("projects")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> CreateProject(
+        CreateProjectRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var project = await accounts.CreateProjectAsync(
+                User,
+                request,
+                HttpContext.TraceIdentifier,
+                cancellationToken);
+
+            return Created("/api/admin/users/projects", project);
+        }
+        catch (InvalidOperationException exception)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "Project could not be created.",
+                Detail = exception.Message
+            });
+        }
+    }
+
     [HttpGet("{userId:guid}/access")]
     public async Task<IActionResult> GetUserAccess(
         Guid userId,

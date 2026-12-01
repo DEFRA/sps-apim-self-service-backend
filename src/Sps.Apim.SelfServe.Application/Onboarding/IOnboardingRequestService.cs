@@ -7,11 +7,17 @@ public interface IOnboardingRequestService
         CreateOnboardingRequest request,
         CancellationToken cancellationToken);
 
-    Task<IReadOnlyCollection<OnboardingRequestResponse>> GetDraftsAsync(
+    Task<IReadOnlyCollection<OnboardingRequestResponse>> GetRequestsAsync(
         Guid userId,
         CancellationToken cancellationToken);
 
-    Task<OnboardingRequestResponse?> GetDraftAsync(
+    Task<IReadOnlyCollection<AdminOnboardingRequestSummaryResponse>> GetAdminRequestsAsync(
+        CancellationToken cancellationToken);
+
+    Task<int> GetActiveRequestCountAsync(
+        CancellationToken cancellationToken);
+
+    Task<OnboardingRequestResponse?> GetRequestAsync(
         Guid userId,
         Guid requestId,
         CancellationToken cancellationToken);
@@ -27,5 +33,10 @@ public interface IOnboardingRequestService
         Guid requestId,
         string fileName,
         string content,
+        CancellationToken cancellationToken);
+
+    Task<OnboardingRequestResponse?> SubmitRequestAsync(
+        Guid userId,
+        Guid requestId,
         CancellationToken cancellationToken);
 }

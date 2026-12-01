@@ -50,33 +50,57 @@ public sealed class OnboardingRequestService(
         return ToResponse(entity);
     }
 
-    public async Task<IReadOnlyCollection<OnboardingRequestResponse>> GetDraftsAsync(
+    public async Task<IReadOnlyCollection<OnboardingRequestResponse>> GetRequestsAsync(
         Guid userId,
         CancellationToken cancellationToken)
     {
         var drafts = await _dbContext.OnboardingRequests
             .AsNoTracking()
-            .Where(request => request.UserId == userId && request.Status == "Draft")
+            .Where(request => request.UserId == userId)
             .OrderByDescending(request => request.UpdatedAtUtc)
             .ToListAsync(cancellationToken);
 
         return drafts.Select(ToResponse).ToArray();
     }
 
-    public async Task<OnboardingRequestResponse?> GetDraftAsync(
+    public async Task<IReadOnlyCollection<AdminOnboardingRequestSummaryResponse>> GetAdminRequestsAsync(
+        CancellationToken cancellationToken)
+    {
+        var requests = await _dbContext.OnboardingRequests
+            .AsNoTracking()
+            .OrderByDescending(request => request.UpdatedAtUtc)
+            .Select(request => new AdminOnboardingRequestSummaryResponse
+            {
+                Id = request.Id,
+                ApiDisplayName = request.ApiDisplayName,
+                ApiVersion = request.ApiVersion,
+                Status = request.Status,
+                CreatedAtUtc = request.CreatedAtUtc,
+                UpdatedAtUtc = request.UpdatedAtUtc
+            })
+            .ToListAsync(cancellationToken);
+
+        return requests;
+    }
+
+    public Task<int> GetActiveRequestCountAsync(
+        CancellationToken cancellationToken) =>
+        _dbContext.OnboardingRequests
+            .CountAsync(request => request.Status != "Completed", cancellationToken);
+
+    public async Task<OnboardingRequestResponse?> GetRequestAsync(
         Guid userId,
         Guid requestId,
         CancellationToken cancellationToken)
     {
-        var draft = await _dbContext.OnboardingRequests
+        var request = await _dbContext.OnboardingRequests
             .AsNoTracking()
             .SingleOrDefaultAsync(
                 request => request.Id == requestId &&
-                    request.UserId == userId &&
-                    request.Status == "Draft",
+                    request.UserId == userId,
                 cancellationToken);
 
-        return draft is null ? null : ToResponse(draft);
+        return request is null ? null : ToResponse(request);
     }
 
     public async Task<OnboardingRequestResponse?> UpdateDraftAsync(
@@ -172,6 +196,51 @@ public sealed class OnboardingRequestService(
             ApiVersion = metadata.ApiVersion,
             PathCount = metadata.PathCount
         };
+    }
+
+    public async Task<OnboardingRequestResponse?> SubmitRequestAsync(
+        Guid userId,
+        Guid requestId,
+        CancellationToken cancellationToken)
+    {
+        var request = await _dbContext.OnboardingRequests
+            .SingleOrDefaultAsync(
+                item => item.Id == requestId && item.UserId == userId,
+                cancellationToken);
+
+        if (request is null)
+        {
+            return null;
+        }
+
+        if (request.Status == "Submitted")
+        {
+            return ToResponse(request);
+        }
+
+        if (request.Status != "Draft")
+        {
+            throw new InvalidOperationException(
+                "This request cannot be submitted in its current status.");
+        }
+
+        if (string.IsNullOrWhiteSpace(request.OpenApiDocument) ||
+            string.IsNullOrWhiteSpace(request.OpenApiFileName) ||
+            string.IsNullOrWhiteSpace(request.OpenApiFormatVersion) ||
+            string.IsNullOrWhiteSpace(request.OpenApiTitle) ||
+            string.IsNullOrWhiteSpace(request.OpenApiApiVersion) ||
+            request.OpenApiPathCount is null ||
+            request.OpenApiValidatedAtUtc is null)
+        {
+            throw new InvalidOperationException(
+                "Upload and validate an OpenAPI specification before submitting.");
+        }
+
+        request.Status = "Submitted";
+        request.UpdatedAtUtc = DateTimeOffset.UtcNow;
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        return ToResponse(request);
     }
 
     private static DocumentMetadata ValidateDocument(string content, string extension)
@@ -308,6 +377,9 @@ public sealed class OnboardingRequestService(
             PreProductionBackendUrl = request.PreProductionBackendUrl,
             Status = request.Status,
             OpenApiFileName = request.OpenApiFileName,
+            OpenApiFileSize = request.OpenApiDocument is null
+                ? null
+                : Encoding.UTF8.GetByteCount(request.OpenApiDocument),
             OpenApiFormatVersion = request.OpenApiFormatVersion,
             OpenApiTitle = request.OpenApiTitle,
             OpenApiApiVersion = request.OpenApiApiVersion,

@@ -9,6 +9,12 @@ public interface IAccountAdministrationService
         CreateUserRequest request,
         string? correlationId,
         CancellationToken cancellationToken);
+
+    Task<CreateUserResponse> EnsureApprovedUserAsync(
+        ClaimsPrincipal administrator,
+        CreateUserRequest request,
+        string? correlationId,
+        CancellationToken cancellationToken);
     
     Task<ReissueActivationResponse>
     ReissueActivationAsync(
@@ -26,6 +32,15 @@ public interface IAccountAdministrationService
         CancellationToken cancellationToken);
 
     Task<IReadOnlyCollection<ProjectResponse>> GetProjectsAsync(
+        CancellationToken cancellationToken);
+
+    Task<IReadOnlyCollection<ProjectResponse>> GetAllProjectsAsync(
+        CancellationToken cancellationToken);
+
+    Task<ProjectResponse> CreateProjectAsync(
+        ClaimsPrincipal administrator,
+        CreateProjectRequest request,
+        string? correlationId,
         CancellationToken cancellationToken);
 
     Task<UserAccessResponse> GetUserAccessAsync(

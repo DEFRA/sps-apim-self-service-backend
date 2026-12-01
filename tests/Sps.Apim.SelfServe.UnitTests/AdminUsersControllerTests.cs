@@ -1,5 +1,7 @@
 using System.Security.Claims;
 using System.Text.Json;
+using System.ComponentModel.DataAnnotations;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Sps.Apim.SelfServe.Api.Controllers;
@@ -79,6 +81,118 @@ public sealed class AdminUsersControllerTests
         var result = await controller.GetProjects(CancellationToken.None);
 
         Assert.Same(expected, result);
+    }
+
+    [Fact]
+    public async Task AdminProjects_returns_all_projects_from_service()
+    {
+        IReadOnlyCollection<ProjectResponse> expected =
+        [
+            new ProjectResponse { Name = "Water", IsActive = true },
+            new ProjectResponse { Name = "Legacy", IsActive = false }
+        ];
+        var service = new FakeAccountAdministrationService { AllProjects = expected };
+        var controller = new AdminProjectsController(service);
+        using var cancellation = new CancellationTokenSource();
+
+        var result = await controller.GetAll(cancellation.Token);
+
+        Assert.Same(expected, result);
+        Assert.Equal(cancellation.Token, service.GetAllProjectsCancellationToken);
+    }
+
+    [Fact]
+    public void AdminProjects_requires_administrator_authorization()
+    {
+        var authorization = Assert.Single(
+            typeof(AdminProjectsController).GetCustomAttributes(typeof(AuthorizeAttribute), true)
+                .Cast<AuthorizeAttribute>());
+
+        Assert.Equal("api/admin/projects", Assert.Single(
+            typeof(AdminProjectsController).GetCustomAttributes(typeof(RouteAttribute), true)
+                .Cast<RouteAttribute>()).Template);
+        Assert.Equal("Administrator,ICC Administrator", authorization.Roles);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    public void CreateProjectRequest_requires_a_non_empty_name(string name)
+    {
+        var request = new CreateProjectRequest { Name = name };
+        var errors = new List<ValidationResult>();
+
+        var valid = Validator.TryValidateObject(
+            request,
+            new ValidationContext(request),
+            errors,
+            validateAllProperties: true);
+
+        Assert.False(valid);
+        Assert.Contains(errors, error => error.MemberNames.Contains(nameof(request.Name)));
+    }
+
+    [Fact]
+    public void CreateProjectRequest_rejects_names_longer_than_200_characters()
+    {
+        var request = new CreateProjectRequest { Name = new string('P', 201) };
+        var errors = new List<ValidationResult>();
+
+        var valid = Validator.TryValidateObject(
+            request,
+            new ValidationContext(request),
+            errors,
+            validateAllProperties: true);
+
+        Assert.False(valid);
+        Assert.Contains(errors, error => error.MemberNames.Contains(nameof(request.Name)));
+    }
+
+    [Fact]
+    public async Task CreateProject_returns_created_project_and_passes_administrator_context()
+    {
+        var expected = new ProjectResponse
+        {
+            Id = Guid.NewGuid(),
+            Name = "Water API",
+            IsActive = true
+        };
+        var service = new FakeAccountAdministrationService
+        {
+            CreatedProject = expected
+        };
+        var controller = CreateController(service);
+        var request = new CreateProjectRequest { Name = expected.Name };
+
+        var result = Assert.IsType<CreatedResult>(
+            await controller.CreateProject(request, CancellationToken.None));
+
+        Assert.Equal("/api/admin/users/projects", result.Location);
+        Assert.Same(expected, result.Value);
+        Assert.Same(request, service.CreateProjectRequest);
+        Assert.Equal("test-trace", service.CreateProjectCorrelationId);
+    }
+
+    [Fact]
+    public async Task CreateProject_returns_bad_request_when_name_is_rejected()
+    {
+        var service = new FakeAccountAdministrationService
+        {
+            CreateProjectException = new InvalidOperationException(
+                "A project with this name already exists.")
+        };
+        var controller = CreateController(service);
+
+        var result = Assert.IsType<BadRequestObjectResult>(
+            await controller.CreateProject(
+                new CreateProjectRequest { Name = "Water API" },
+                CancellationToken.None));
+        var problem = Assert.IsType<ProblemDetails>(result.Value);
+
+        Assert.Equal("Project could not be created.", problem.Title);
+        Assert.Equal(
+            "A project with this name already exists.",
+            problem.Detail);
     }
 
     [Fact]
@@ -232,11 +346,17 @@ public sealed class AdminUsersControllerTests
         public ReissueActivationResponse ReissueActivationResponse { get; init; } = new();
         public IReadOnlyCollection<UserSummaryResponse> Users { get; init; } = [];
         public IReadOnlyCollection<ProjectResponse> Projects { get; init; } = [];
+        public IReadOnlyCollection<ProjectResponse> AllProjects { get; init; } = [];
+        public ProjectResponse CreatedProject { get; init; } = new();
         public UserAccessResponse UserAccess { get; init; } = new();
         public InvalidOperationException? CreateUserException { get; init; }
+        public InvalidOperationException? CreateProjectException { get; init; }
         public InvalidOperationException? ReissueActivationException { get; init; }
         public KeyNotFoundException? EnableException { get; init; }
         public CreateUserRequest? CreateUserRequest { get; private set; }
+        public CreateProjectRequest? CreateProjectRequest { get; private set; }
+        public string? CreateProjectCorrelationId { get; private set; }
+        public CancellationToken GetAllProjectsCancellationToken { get; private set; }
         public string? CreateUserCorrelationId { get; private set; }
         public Guid? ReissuedUserId { get; private set; }
         public ReissueActivationRequest? ReissueActivationRequest { get; private set; }
@@ -250,6 +370,13 @@ public sealed class AdminUsersControllerTests
         public Guid? UpdatedAccessUserId { get; private set; }
         public UpdateUserAccessRequest? UpdatedAccessRequest { get; private set; }
         public string? UpdatedAccessCorrelationId { get; private set; }
+
+        public Task<CreateUserResponse> EnsureApprovedUserAsync(
+            ClaimsPrincipal administrator,
+            CreateUserRequest request,
+            string? correlationId,
+            CancellationToken cancellationToken) =>
+            CreateUserAsync(administrator, request, correlationId, cancellationToken);
 
         public Task<CreateUserResponse> CreateUserAsync(
             ClaimsPrincipal administrator,
@@ -293,6 +420,28 @@ public sealed class AdminUsersControllerTests
 
         public Task<IReadOnlyCollection<ProjectResponse>> GetProjectsAsync(CancellationToken cancellationToken) =>
             Task.FromResult(Projects);
+
+        public Task<IReadOnlyCollection<ProjectResponse>> GetAllProjectsAsync(CancellationToken cancellationToken)
+        {
+            GetAllProjectsCancellationToken = cancellationToken;
+            return Task.FromResult(AllProjects);
+        }
+
+        public Task<ProjectResponse> CreateProjectAsync(
+            ClaimsPrincipal administrator,
+            CreateProjectRequest request,
+            string? correlationId,
+            CancellationToken cancellationToken)
+        {
+            CreateProjectRequest = request;
+            CreateProjectCorrelationId = correlationId;
+            if (CreateProjectException is not null)
+            {
+                throw CreateProjectException;
+            }
+
+            return Task.FromResult(CreatedProject);
+        }
 
         public Task<UserAccessResponse> GetUserAccessAsync(Guid userId, CancellationToken cancellationToken) =>
             Task.FromResult(UserAccess);

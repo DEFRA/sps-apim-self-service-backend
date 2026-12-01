@@ -97,6 +97,13 @@ public sealed class ProjectResponse
     public bool IsActive { get; init; }
 }
 
+public sealed class CreateProjectRequest
+{
+    [Required]
+    [MaxLength(200)]
+    public string Name { get; init; } = string.Empty;
+}
+
 public sealed class AccountAccessHistoryResponse
 {
     public string Action { get; init; } = string.Empty;

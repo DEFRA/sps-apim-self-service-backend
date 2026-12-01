@@ -7,8 +7,7 @@ namespace Sps.Apim.SelfServe.Infrastructure.Notifications;
 public sealed class GovNotifyService
     : INotificationService
 {
-    private readonly NotificationClient
-        _client;
+    private NotificationClient? _client;
 
     private readonly GovNotifyOptions
         _options;
@@ -18,10 +17,20 @@ public sealed class GovNotifyService
     {
         _options =
             options.Value;
+    }
 
-        _client =
-            new NotificationClient(
-                _options.ApiKey);
+    private NotificationClient Client
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(_options.ApiKey))
+            {
+                throw new InvalidOperationException(
+                    "GovNotify:ApiKey must be configured before notifications can be sent.");
+            }
+
+            return _client ??= new NotificationClient(_options.ApiKey);
+        }
     }
 
     public async Task
@@ -30,7 +39,7 @@ public sealed class GovNotifyService
             string resetUrl,
             CancellationToken cancellationToken)
     {
-        await _client.SendEmailAsync(
+        await Client.SendEmailAsync(
             emailAddress,
             _options.PasswordResetTemplateId,
             new Dictionary<string, dynamic>
@@ -56,7 +65,7 @@ public sealed class GovNotifyService
                     "GovNotify:AccessRequestRecipientEmail must be configured before access requests can be sent.");
             }
 
-            await _client.SendEmailAsync(
+            await Client.SendEmailAsync(
                 _options.AccessRequestRecipientEmail,
                 _options.AccessRequestTemplateId,
                 new Dictionary<string, dynamic>
@@ -91,7 +100,7 @@ public sealed class GovNotifyService
             ? "An activation email with instructions has been sent separately."
             : "Contact the ICC team if you have questions about this decision.";
 
-        await _client.SendEmailAsync(
+        await Client.SendEmailAsync(
             request.Email,
             _options.AccessDecisionTemplateId,
             new Dictionary<string, dynamic>
@@ -111,7 +120,13 @@ public sealed class GovNotifyService
             string activationUrl,
             CancellationToken cancellationToken)
     {
-        await _client.SendEmailAsync(
+        if (string.IsNullOrWhiteSpace(_options.ActivationTemplateId))
+        {
+            throw new InvalidOperationException(
+                "GovNotify:ActivationTemplateId must be configured before activation emails can be sent.");
+        }
+
+        await Client.SendEmailAsync(
             emailAddress,
             _options.ActivationTemplateId,
             new Dictionary<string, dynamic>

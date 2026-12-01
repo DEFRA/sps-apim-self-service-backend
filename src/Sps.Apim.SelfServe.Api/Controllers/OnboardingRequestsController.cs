@@ -35,7 +35,7 @@ public sealed class OnboardingRequestsController(
                 cancellationToken);
 
             return CreatedAtAction(
-                nameof(GetDraft),
+                nameof(GetRequest),
                 new { requestId = response.Id },
                 response);
         }
@@ -55,7 +55,7 @@ public sealed class OnboardingRequestsController(
     }
 
     [HttpGet]
-    public async Task<IActionResult> GetDrafts(
+    public async Task<IActionResult> GetRequests(
         CancellationToken cancellationToken)
     {
         if (!TryGetUserId(out var userId))
@@ -63,11 +63,11 @@ public sealed class OnboardingRequestsController(
             return Unauthorized();
         }
 
-        return Ok(await onboardingRequests.GetDraftsAsync(userId, cancellationToken));
+        return Ok(await onboardingRequests.GetRequestsAsync(userId, cancellationToken));
     }
 
     [HttpGet("{requestId:guid}")]
-    public async Task<IActionResult> GetDraft(
+    public async Task<IActionResult> GetRequest(
         Guid requestId,
         CancellationToken cancellationToken)
     {
@@ -76,7 +76,7 @@ public sealed class OnboardingRequestsController(
             return Unauthorized();
         }
 
-        var response = await onboardingRequests.GetDraftAsync(
+        var response = await onboardingRequests.GetRequestAsync(
             userId,
             requestId,
             cancellationToken);
@@ -116,6 +116,37 @@ public sealed class OnboardingRequestsController(
             {
                 Status = StatusCodes.Status400BadRequest,
                 Title = "The API configuration is invalid.",
+                Detail = exception.Message
+            });
+        }
+    }
+
+    [HttpPost("{requestId:guid}/submit")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> SubmitRequest(
+        Guid requestId,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetUserId(out var userId))
+        {
+            return Unauthorized();
+        }
+
+        try
+        {
+            var response = await onboardingRequests.SubmitRequestAsync(
+                userId,
+                requestId,
+                cancellationToken);
+
+            return response is null ? NotFound() : Ok(response);
+        }
+        catch (InvalidOperationException exception)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "The onboarding request cannot be submitted.",
                 Detail = exception.Message
             });
         }

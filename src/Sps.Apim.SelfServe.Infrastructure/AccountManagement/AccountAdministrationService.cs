@@ -205,6 +205,91 @@ public sealed class AccountAdministrationService
         };
     }
 
+    public async Task<CreateUserResponse> EnsureApprovedUserAsync(
+        ClaimsPrincipal administrator,
+        CreateUserRequest request,
+        string? correlationId,
+        CancellationToken cancellationToken)
+    {
+        var email = request.Email.Trim();
+        var existingUser = await _userManager.FindByEmailAsync(email);
+
+        if (existingUser is null)
+        {
+            return await CreateUserAsync(
+                administrator,
+                request,
+                correlationId,
+                cancellationToken);
+        }
+
+        if (existingUser.Status != AccountStatus.PendingActivation)
+        {
+            throw new InvalidOperationException(
+                "A portal account already exists for this email address and is not pending activation.");
+        }
+
+        ValidateRole(request.Role);
+        await ValidateProjectsAsync(request.ProjectIds, cancellationToken);
+
+        existingUser.DisplayName = request.DisplayName.Trim();
+        existingUser.UpdatedAtUtc = DateTimeOffset.UtcNow;
+
+        var existingRoles = await _userManager.GetRolesAsync(existingUser);
+        var managedRoles = existingRoles
+            .Where(roleName =>
+                RoleNames.ManageAccessRoles.Contains(roleName) ||
+                roleName == RoleNames.User ||
+                roleName == RoleNames.Administrator)
+            .ToArray();
+
+        if (managedRoles.Length > 0)
+        {
+            var removeResult = await _userManager.RemoveFromRolesAsync(existingUser, managedRoles);
+            if (!removeResult.Succeeded)
+            {
+                throw new InvalidOperationException(FormatIdentityErrors(removeResult));
+            }
+        }
+
+        var addResult = await _userManager.AddToRoleAsync(existingUser, request.Role);
+        if (!addResult.Succeeded)
+        {
+            throw new InvalidOperationException(FormatIdentityErrors(addResult));
+        }
+
+        var existingProjects = await _dbContext.UserProjects
+            .Where(userProject => userProject.UserId == existingUser.Id)
+            .ToListAsync(cancellationToken);
+        _dbContext.UserProjects.RemoveRange(existingProjects);
+
+        foreach (var projectId in request.ProjectIds.Distinct())
+        {
+            _dbContext.UserProjects.Add(new UserProject
+            {
+                UserId = existingUser.Id,
+                ProjectId = projectId
+            });
+        }
+
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        await ReissueActivationAsync(
+            administrator,
+            existingUser.Id,
+            new ReissueActivationRequest { Reason = request.Reason },
+            correlationId,
+            cancellationToken);
+
+        return new CreateUserResponse
+        {
+            Id = existingUser.Id,
+            Email = existingUser.Email!,
+            DisplayName = existingUser.DisplayName,
+            Status = existingUser.Status.ToString()
+        };
+    }
+
     private void ValidateRole(
         string role)
     {
@@ -264,6 +349,67 @@ public sealed class AccountAdministrationService
                 IsActive = project.IsActive
             })
             .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyCollection<ProjectResponse>> GetAllProjectsAsync(
+        CancellationToken cancellationToken)
+    {
+        return await _dbContext.Projects
+            .AsNoTracking()
+            .OrderBy(project => project.Name)
+            .Select(project => new ProjectResponse
+            {
+                Id = project.Id,
+                Name = project.Name,
+                IsActive = project.IsActive
+            })
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<ProjectResponse> CreateProjectAsync(
+        ClaimsPrincipal administrator,
+        CreateProjectRequest request,
+        string? correlationId,
+        CancellationToken cancellationToken)
+    {
+        var name = request.Name.Trim();
+        if (name.Length == 0)
+        {
+            throw new InvalidOperationException("Enter a project name.");
+        }
+
+        if (name.Length > 200)
+        {
+            throw new InvalidOperationException(
+                "Project names must be 200 characters or fewer.");
+        }
+
+        var nameAlreadyExists = await _dbContext.Projects
+            .AnyAsync(project => project.Name == name, cancellationToken);
+        if (nameAlreadyExists)
+        {
+            throw new InvalidOperationException(
+                "A project with this name already exists.");
+        }
+
+        var project = new Project { Name = name };
+        _dbContext.Projects.Add(project);
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        await _auditWriter.WriteAsync(
+            "PROJECT_CREATED",
+            null,
+            project.Name,
+            correlationId,
+            cancellationToken,
+            GetUserId(administrator));
+
+        return new ProjectResponse
+        {
+            Id = project.Id,
+            Name = project.Name,
+            IsActive = project.IsActive
+        };
     }
 
     public async Task<UserAccessResponse> GetUserAccessAsync(

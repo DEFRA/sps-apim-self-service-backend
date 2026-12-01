@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Sps.Apim.SelfServe.Application.AccountManagement;
+using Sps.Apim.SelfServe.Application.Onboarding;
 using Sps.Apim.SelfServe.Domain.Constants;
 
 namespace Sps.Apim.SelfServe.Api.Controllers;
@@ -10,7 +11,8 @@ namespace Sps.Apim.SelfServe.Api.Controllers;
 [Authorize(Roles = RoleNames.Administrator + "," + RoleNames.IccAdministrator)]
 public sealed class AdminDashboardController(
     IAccountAdministrationService accounts,
-    IAccessRequestService accessRequests)
+    IAccessRequestService accessRequests,
+    IOnboardingRequestService onboardingRequests)
     : ControllerBase
 {
     [HttpGet]
@@ -21,12 +23,14 @@ public sealed class AdminDashboardController(
             await accounts.GetUserCountAsync(cancellationToken);
         var accessRequestCount =
             await accessRequests.GetCountAsync(cancellationToken);
+        var activeOnboardingRequestCount =
+            await onboardingRequests.GetActiveRequestCountAsync(cancellationToken);
 
         return new AdminDashboardSummaryResponse
         {
             PortalUserCount = portalUserCount,
             AccessRequestsAwaitingReviewCount = accessRequestCount,
-            ActiveOnboardingRequestsCount = null
+            ActiveOnboardingRequestsCount = activeOnboardingRequestCount
         };
     }
 }
