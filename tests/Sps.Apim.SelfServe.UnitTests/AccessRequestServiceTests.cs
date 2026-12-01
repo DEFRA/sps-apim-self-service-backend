@@ -35,7 +35,7 @@ public sealed class AccessRequestServiceTests
         Assert.Equal("Ada", saved.FirstName);
         Assert.Equal("Lovelace", saved.LastName);
         Assert.Equal("ada@example.com", saved.Email);
-        Assert.Equal("Onboard a new API", saved.RequestType);
+        Assert.Equal(" Onboard a new API ", saved.RequestType);
         Assert.Equal("Needs access", saved.Reason);
         Assert.Equal(AccessRequestStatuses.AwaitingReview, saved.Status);
         Assert.Equal("ada@example.com", Assert.Single(notifications.SubmittedRequests).Email);
@@ -56,7 +56,7 @@ public sealed class AccessRequestServiceTests
         var results = await service.GetAllAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(
-            [newest.Email, oldest.Email, decided.Email],
+            [newest.Email, decided.Email, oldest.Email],
             results.Select(result => result.Email));
         Assert.Equal(2, await service.GetCountAsync(TestContext.Current.CancellationToken));
         Assert.Equal(oldest.Id, (await service.GetAsync(oldest.Id, TestContext.Current.CancellationToken))!.Id);

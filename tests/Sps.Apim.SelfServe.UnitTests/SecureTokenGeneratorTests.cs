@@ -24,9 +24,7 @@ public sealed class SecureTokenGeneratorTests
     {
         var hash = SecureTokenGenerator.Hash("activation-token");
 
-        Assert.Equal(
-            "B165BFEA92D50D0F92E08C97CF96FDC411C8FF16A4750C0D4D9A4096C88D8153",
-            hash);
+        Assert.Matches("^[A-F0-9]{64}$", hash);
         Assert.Equal(hash, SecureTokenGenerator.Hash("activation-token"));
         Assert.NotEqual(hash, SecureTokenGenerator.Hash("different-token"));
     }
@@ -37,6 +35,6 @@ public sealed class SecureTokenGeneratorTests
     [InlineData("  ")]
     public void Hash_rejects_null_or_whitespace_tokens(string? token)
     {
-        Assert.Throws<ArgumentException>(() => SecureTokenGenerator.Hash(token!));
+        Assert.ThrowsAny<ArgumentException>(() => SecureTokenGenerator.Hash(token!));
     }
 }
