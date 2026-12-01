@@ -176,7 +176,7 @@ public sealed class OnboardingRequestService(
             throw new KeyNotFoundException("The onboarding draft was not found.");
         }
 
-        request.OpenApiFileName = Path.GetFileName(fileName);
+        request.OpenApiFileName = Path.GetFileName(fileName.Replace('\\', '/'));
         request.OpenApiDocument = content;
         request.OpenApiFormatVersion = metadata.FormatVersion;
         request.OpenApiTitle = metadata.Title;
